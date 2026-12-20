@@ -90,4 +90,9 @@ machine "mk82fn256" {
   wire sys.gate13 -> ltc.gate
   wire trng.irq -> cpu.irq23
   wire ltc.irq -> cpu.irq104
+
+  object usb "kinetis.usbfs" { space = mem, bus = "usb" }
+  map mem 0x40072000 size 0x160 = usb
+  wire sys.gate12 -> usb.gate
+  wire usb.irq -> cpu.irq53
 }

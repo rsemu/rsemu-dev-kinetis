@@ -30,6 +30,8 @@ mod port;
 mod system;
 #[cfg(feature = "dev-kinetis")]
 mod trng;
+#[cfg(feature = "dev-kinetis")]
+mod usb;
 
 /// Add this family to a machine catalog. Repeated calls are harmless.
 ///
@@ -59,10 +61,12 @@ pub fn register(catalog: &mut rsemu_core::machine::Catalog) -> rsemu_core::Resul
             ftfa::Ftfa,
             trng::Trng,
             ltc::Ltc,
+            usb::Usb,
         );
         #[cfg(feature = "machine-mk82fn256")]
         {
             rsemu_cpu_arm::register(catalog)?;
+            rsemu_bus::register(catalog)?;
             catalog.add_machine(&machines::MK82FN256)?;
         }
         Ok(())

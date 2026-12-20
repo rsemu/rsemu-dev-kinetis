@@ -1,5 +1,6 @@
 //! Synthetic reset, MMIO, interrupt and snapshot tests.
 #![cfg(all(feature = "std", feature = "machine-mk82fn256"))]
+use rsemu_bus::usb::{Completion, DeviceAddress, SetupPacket, Status, UsbBus, buses};
 use rsemu_core::clock::GlobalTime;
 use rsemu_core::host::chardev::{CharPort, ports};
 use rsemu_core::machine::{Catalog, Machine};
@@ -32,13 +33,19 @@ fn firmware() -> Vec<u8> {
 }
 
 fn board(image: Vec<u8>) -> (Machine, Arc<CharPort>) {
+    let (m, console, _) = board_with_usb(image);
+    (m, console)
+}
+
+fn board_with_usb(image: Vec<u8>) -> (Machine, Arc<CharPort>, Arc<UsbBus>) {
     let mut c = Catalog::new();
     rsemu_dev_kinetis::register(&mut c).unwrap();
     let desc = c.machine("mk82fn256").unwrap();
     let options = c.build_options().with_media("firmware", image);
     let console = ports::open(&options.realize.hosts, "console").unwrap();
     let m = rsemu_core::machine::build(desc.name, desc.source, c.registry(), &options).unwrap();
-    (m, console)
+    let usb = buses::open(&options.realize.hosts, "usb", 1).unwrap();
+    (m, console, usb)
 }
 fn read(m: &Machine, addr: u64) -> u32 {
     m.space("mem")
@@ -285,4 +292,100 @@ fn ltc_cbc_chains_across_snapshot_and_rejects_unsupported_operations() {
     assert_eq!(read(&m, LTC + 0x48), 1 << 20);
     assert_eq!(read(&m, LTC + 0x4c), 15);
     assert_eq!(read(&m, LTC + 0x7c0), 0);
+}
+
+const USB: u64 = 0x4007_2000;
+const BDT: u64 = 0x2000_1000;
+
+fn attach_usb(m: &Machine, bus: &UsbBus) {
+    assert!(!bus.connected(0));
+    write(m, SIM + 0x1034, 1 << 18);
+    byte(m, USB + 0x9c, 0x10);
+    byte(m, USB + 0xb0, 0);
+    byte(m, USB + 0xb4, 0x20);
+    byte(m, USB + 0xc0, 13);
+    byte(m, USB + 0x94, 1);
+    byte(m, USB + 0x108, 16);
+    assert!(bus.connected(0));
+    bus.reset_port(0);
+    bus.set_enabled(0, true);
+    assert_eq!(read(m, USB + 0x80), 1);
+    byte(m, USB + 0x80, 1);
+}
+
+#[test]
+fn usb_control_transfer_hands_off_owned_descriptors_and_tokens() {
+    let (mut m, _, bus) = board_with_usb(firmware());
+    attach_usb(&m, &bus);
+    let default = DeviceAddress::DEFAULT;
+    let request = SetupPacket::decode(&[0x80, 6, 0, 1, 0, 0, 4, 0]);
+    assert_eq!(bus.setup(default, 0, request), Status::Nak);
+    words(
+        &m,
+        BDT,
+        &[
+            0x0040_0080,
+            0x2000_1200,
+            0x0040_0080,
+            0x2000_1300,
+            0x0004_00c0,
+            0x2000_1400,
+        ],
+    );
+    write(&m, 0x2000_1400, 0x0200_0112);
+    assert_eq!(bus.setup(default, 0, request), Status::Ack);
+    assert_eq!(read(&m, 0x2000_1200), 0x0100_0680);
+    assert_eq!(read(&m, BDT), 0x0008_0034);
+    assert_eq!(read(&m, USB + 0x80), 8);
+    assert_eq!(read(&m, USB + 0x90), 0);
+    assert_eq!(read(&m, USB + 0x94) & 32, 32);
+    let mut data = [0; 4];
+    assert_eq!(bus.read(default, 0, &mut data), Completion::nak());
+    byte(&m, USB + 0x94, 1);
+    assert_eq!(bus.peek(default, 0, &mut data), Completion::ack(4));
+    assert_eq!(read(&m, BDT + 16), 0x0004_00c0);
+    assert_eq!(bus.read(default, 0, &mut data), Completion::ack(4));
+    assert_eq!(data, [18, 1, 0, 2]);
+    assert_eq!(read(&m, BDT + 16), 0x0004_0064);
+    byte(&m, USB + 0x80, 8);
+    assert_eq!(read(&m, USB + 0x90), 8);
+    let state = m.save().unwrap();
+    assert_eq!(bus.write(default, 0, &[]), Completion::ack(0));
+    byte(&m, USB + 0x80, 8);
+    assert_eq!(read(&m, USB + 0x90), 4);
+    assert_eq!(read(&m, BDT + 8), 4);
+    m.load(&state).unwrap();
+    assert_eq!(read(&m, USB + 0x90), 8);
+    assert_eq!(bus.write(default, 0, &[]), Completion::ack(0));
+    assert_eq!(read(&m, BDT + 8), 4);
+    byte(&m, USB + 0x98, 5);
+    assert_eq!(bus.write(default, 0, &[]), Completion::absent());
+    assert_eq!(bus.write(DeviceAddress(5), 0, &[]), Completion::nak());
+    byte(&m, USB + 0x108, 0);
+    assert!(!bus.connected(0));
+}
+
+#[test]
+fn usb_dma_refuses_bad_buffers_and_preserves_ownership_on_error() {
+    let (m, _, bus) = board_with_usb(firmware());
+    attach_usb(&m, &bus);
+    let addr = DeviceAddress::DEFAULT;
+    byte(&m, USB + 0xc4, 9);
+    words(&m, BDT + 32, &[0x0004_0080, 0x4007_2000]);
+    byte(&m, USB + 0x8c, 32);
+    assert_eq!(bus.write(addr, 1, &[1, 2, 3, 4]), Completion::nak());
+    assert_eq!(read(&m, BDT + 32), 0x0004_0080);
+    assert_eq!(read(&m, USB + 0x88), 32);
+    assert_eq!(read(&m, USB + 0x80), 2);
+    byte(&m, USB + 0x88, 32);
+    assert_eq!(read(&m, USB + 0x80), 0);
+    write(&m, BDT + 36, 0x2000_1200);
+    byte(&m, USB + 0xc4, 11);
+    assert_eq!(bus.write(addr, 1, &[1, 2, 3, 4]), Completion::stall());
+    byte(&m, USB + 0xc4, 9);
+    assert_eq!(bus.write(addr, 1, &[1, 2, 3, 4]), Completion::ack(4));
+    assert_eq!(read(&m, 0x2000_1200), 0x0403_0201);
+    assert_eq!(read(&m, USB + 0x90), 0x10);
+    byte(&m, USB + 0x10c, 128);
+    assert!(!bus.connected(0));
 }
