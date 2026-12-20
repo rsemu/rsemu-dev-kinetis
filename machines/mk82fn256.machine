@@ -1,0 +1,83 @@
+# NXP MK82FN256. Supply a raw flash image with --media firmware=app.bin.
+# The MCG starts in FEI with a 32.768 kHz reference and multiplier of 640.
+machine "mk82fn256" {
+  param engine = "interp"
+  param crystal-hz = 12000000
+  space mem { width = 32 }
+  osc fei = 20971520 Hz
+  osc uart-poll = 1000000 Hz
+  object cpuclk "clock" { clock = fei }
+  object cpu "cpu.arm.v7m" {
+    clock = cpuclk
+    space = mem
+    part = "cortex-m4f"
+    engine = engine
+    priority-bits = 4
+    mpu = false
+    bit-band = true
+  }
+  object sys "kinetis.system" { cpu-clock = "cpuclk", crystal-hz = crystal-hz }
+  object ftfa "kinetis.ftfa" { image = "firmware" }
+  object sram "ram" { size = 256K }
+  map mem 0x00000000 size 256K = ftfa.flash
+  map mem 0x1fff0000 size 256K = sram
+  map mem 0x40020000 size 0x2c = ftfa.regs
+  map mem 0x40047000 size 0x106c = sys.sim
+  map mem 0x40052000 size 0x18 = sys.wdog
+  map mem 0x40064000 size 0x10 = sys.mcg
+  map mem 0x40065000 size 4 = sys.osc
+  map mem 0x4007d000 size 12 = sys.pmc
+  map mem 0x4007e000 size 4 = sys.smc
+  map mem 0x4007f000 size 12 = sys.rcm
+  wire sys.gate10 -> ftfa.gate
+  wire ftfa.irq -> cpu.irq18
+
+  # PORTA..PORTE and their GPIO windows.
+  object porta "kinetis.port" { }
+  map mem 0x40049000 size 0xcc = porta.port
+  map mem 0x400ff000 size 0x18 = porta.gpio
+  wire sys.gate0 -> porta.gate
+  wire porta.irq -> cpu.irq59
+  object portb "kinetis.port" { }
+  map mem 0x4004a000 size 0xcc = portb.port
+  map mem 0x400ff040 size 0x18 = portb.gpio
+  wire sys.gate1 -> portb.gate
+  wire portb.irq -> cpu.irq60
+  object portc "kinetis.port" { }
+  map mem 0x4004b000 size 0xcc = portc.port
+  map mem 0x400ff080 size 0x18 = portc.gpio
+  wire sys.gate2 -> portc.gate
+  wire portc.irq -> cpu.irq61
+  object portd "kinetis.port" { }
+  map mem 0x4004c000 size 0xcc = portd.port
+  map mem 0x400ff0c0 size 0x18 = portd.gpio
+  wire sys.gate3 -> portd.gate
+  wire portd.irq -> cpu.irq62
+  object porte "kinetis.port" { }
+  map mem 0x4004d000 size 0xcc = porte.port
+  map mem 0x400ff100 size 0x18 = porte.gpio
+  wire sys.gate4 -> porte.gate
+  wire porte.irq -> cpu.irq63
+
+  # LPUART4 sits on a separate peripheral page.
+  object uart0 "kinetis.lpuart" { clock = uart-poll, port = console, fifo = true }
+  map mem 0x400c4000 size 0x20 = uart0
+  wire sys.gate5 -> uart0.gate
+  wire uart0.irq -> cpu.irq30
+  object uart1 "kinetis.lpuart" { clock = uart-poll, port = "serial1", fifo = true }
+  map mem 0x400c5000 size 0x20 = uart1
+  wire sys.gate6 -> uart1.gate
+  wire uart1.irq -> cpu.irq31
+  object uart2 "kinetis.lpuart" { clock = uart-poll, port = "serial2", fifo = false }
+  map mem 0x400c6000 size 0x20 = uart2
+  wire sys.gate7 -> uart2.gate
+  wire uart2.irq -> cpu.irq32
+  object uart3 "kinetis.lpuart" { clock = uart-poll, port = "serial3", fifo = false }
+  map mem 0x400c7000 size 0x20 = uart3
+  wire sys.gate8 -> uart3.gate
+  wire uart3.irq -> cpu.irq33
+  object uart4 "kinetis.lpuart" { clock = uart-poll, port = "serial4", fifo = false }
+  map mem 0x400d6000 size 0x20 = uart4
+  wire sys.gate9 -> uart4.gate
+  wire uart4.irq -> cpu.irq34
+}
