@@ -80,4 +80,14 @@ machine "mk82fn256" {
   map mem 0x400d6000 size 0x20 = uart4
   wire sys.gate9 -> uart4.gate
   wire uart4.irq -> cpu.irq34
+
+  param seed = 1
+  object trng "kinetis.trng" { seed = seed }
+  object ltc "kinetis.ltc" { }
+  map mem 0x400a0000 size 0xf8 = trng
+  map mem 0x400d1000 size 4K = ltc
+  wire sys.gate11 -> trng.gate
+  wire sys.gate13 -> ltc.gate
+  wire trng.irq -> cpu.irq23
+  wire ltc.irq -> cpu.irq104
 }

@@ -176,3 +176,113 @@ fn pin_interrupts_pull_mux_lock_and_gate() {
     write(&m, PORTA + 0x80, 0x0006_0103);
     assert_eq!(read(&m, GPIOA + 16), 6);
 }
+
+const TRNG: u64 = 0x400a_0000;
+const LTC: u64 = 0x400d_1000;
+
+fn guest(m: &Machine, addr: u64) -> u32 {
+    m.space("mem")
+        .unwrap()
+        .read(addr, Width::U32, MemAttrs::DEFAULT)
+        .unwrap() as u32
+}
+
+#[test]
+fn trng_releases_only_on_guest_ent15_and_replays_across_snapshot() {
+    let (m, _) = board(firmware());
+    write(&m, SIM + 0x1030, 1);
+    assert_eq!(read(&m, TRNG) & 0x10000, 0x10000);
+    write(&m, TRNG + 0xb4, 2);
+    write(&m, TRNG + 0xb8, 2);
+    write(&m, TRNG, 0);
+    assert_eq!(read(&m, TRNG) & 0x400, 0x400);
+    assert_eq!(read(&m, TRNG + 0xbc), 2);
+    let first = guest(&m, TRNG + 0x40);
+    let last = read(&m, TRNG + 0x7c);
+    assert_eq!(guest(&m, TRNG + 0x40), first);
+    let snapshot = m.save().unwrap();
+    assert_eq!(guest(&m, TRNG + 0x7c), last);
+    let next = guest(&m, TRNG + 0x40);
+    assert_ne!(next, first);
+    let (mut other, _) = board(firmware());
+    other.load(&snapshot).unwrap();
+    assert_eq!(guest(&other, TRNG + 0x7c), last);
+    assert_eq!(guest(&other, TRNG + 0x40), next);
+}
+
+fn words(m: &Machine, at: u64, data: &[u32]) {
+    for (i, &v) in data.iter().enumerate() {
+        write(m, at + 4 * i as u64, v);
+    }
+}
+
+#[test]
+fn ltc_aes_ecb_known_answers_and_debug_nonconsumption() {
+    let (m, _) = board(firmware());
+    write(&m, SIM + 0x102c, 1 << 17);
+    // FIPS 197 Appendix C. The accelerator receives big-endian words.
+    let input = [0x00112233, 0x44556677, 0x8899aabb, 0xccddeeff];
+    let key = [
+        0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f, 0x10111213, 0x14151617, 0x18191a1b,
+        0x1c1d1e1f,
+    ];
+    for (size, expected) in [
+        (16, [0x69c4e0d8, 0x6a7b0430, 0xd8cdb780, 0x70b4c55a]),
+        (24, [0xdda97ca4, 0x864cdfe0, 0x6eaf70a0, 0xec0d7191]),
+        (32, [0x8ea2b7ca, 0x516745bf, 0xeafc4990, 0x4b496089]),
+    ] {
+        write(&m, LTC + 0x30, 1);
+        words(&m, LTC + 0x200, &key);
+        write(&m, LTC + 8, size);
+        write(&m, LTC, 0x10_020d);
+        write(&m, LTC + 0x10, 16);
+        for v in input {
+            write(&m, LTC + 0x7e0, v);
+        }
+        assert_eq!(read(&m, LTC + 0x48), 1 << 16);
+        assert_eq!(read(&m, LTC + 0x7f0), expected[0]);
+        for v in expected {
+            assert_eq!(guest(&m, LTC + 0x7f0), v);
+        }
+        assert_eq!(read(&m, LTC + 0x7c0), 0);
+    }
+}
+
+#[test]
+fn ltc_cbc_chains_across_snapshot_and_rejects_unsupported_operations() {
+    let (mut m, _) = board(firmware());
+    write(&m, SIM + 0x102c, 1 << 17);
+    // NIST SP 800-38A, F.2.2 CBC-AES128.Decrypt. Use the swap controls.
+    let iv: [u32; 4] = [0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f];
+    let key: [u32; 4] = [0x2b7e1516, 0x28aed2a6, 0xabf71588, 0x09cf4f3c];
+    write(&m, LTC + 0x34, 0x53_0000);
+    words(&m, LTC + 0x100, &iv.map(u32::swap_bytes));
+    words(&m, LTC + 0x200, &key.map(u32::swap_bytes));
+    write(&m, LTC + 8, 16);
+    write(&m, LTC, 0x10_010c);
+    write(&m, LTC + 16, 32);
+    let ciphertext: [u32; 8] = [
+        0x7649abac, 0x8119b246, 0xcee98e9b, 0x12e9197d, 0x5086cb9b, 0x507219ee, 0x95db113a,
+        0x917678b2,
+    ];
+    for &word in &ciphertext[..5] {
+        write(&m, LTC + 0x7e0, word.swap_bytes());
+    }
+    let snapshot = m.save().unwrap();
+    write(&m, LTC + 0x30, 1);
+    m.load(&snapshot).unwrap();
+    for &word in &ciphertext[5..] {
+        write(&m, LTC + 0x7e0, word.swap_bytes());
+    }
+    let plaintext: [u32; 8] = [
+        0x6bc1bee2, 0x2e409f96, 0xe93d7e11, 0x7393172a, 0xae2d8a57, 0x1e03ac9c, 0x9eb76fac,
+        0x45af8e51,
+    ];
+    for word in plaintext {
+        assert_eq!(guest(&m, LTC + 0x7f0), word.swap_bytes());
+    }
+    write(&m, LTC, 0x3f_0000);
+    assert_eq!(read(&m, LTC + 0x48), 1 << 20);
+    assert_eq!(read(&m, LTC + 0x4c), 15);
+    assert_eq!(read(&m, LTC + 0x7c0), 0);
+}

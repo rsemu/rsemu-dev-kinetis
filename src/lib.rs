@@ -18,6 +18,8 @@ extern crate alloc;
 mod ftfa;
 #[cfg(feature = "dev-kinetis")]
 mod lpuart;
+#[cfg(feature = "dev-kinetis")]
+mod ltc;
 #[cfg(feature = "machine-mk82fn256")]
 pub mod machines;
 #[cfg(feature = "dev-kinetis")]
@@ -26,6 +28,8 @@ mod peripheral;
 mod port;
 #[cfg(feature = "dev-kinetis")]
 mod system;
+#[cfg(feature = "dev-kinetis")]
+mod trng;
 
 /// Add this family to a machine catalog. Repeated calls are harmless.
 ///
@@ -52,7 +56,9 @@ pub fn register(catalog: &mut rsemu_core::machine::Catalog) -> rsemu_core::Resul
             system::System,
             port::Port,
             lpuart::Lpuart,
-            ftfa::Ftfa
+            ftfa::Ftfa,
+            trng::Trng,
+            ltc::Ltc,
         );
         #[cfg(feature = "machine-mk82fn256")]
         {

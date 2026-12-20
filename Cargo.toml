@@ -38,11 +38,14 @@ rsemu-core = { version = "0.2.8", default-features = false, optional = true }
 
 rsemu-cpu-arm = { version = "0.4", default-features = false, optional = true }
 
+# The LTC's AES block cipher, also on no_std targets.
+purecrypto = { version = "0.10", default-features = false, features = ["cipher"], optional = true }
+
 [features]
 default = ["std", "dev-kinetis"]
 
 # Kinetis MCU peripherals and their machine bindings.
-dev-kinetis = ["dep:rsemu-core"]
+dev-kinetis = ["dep:rsemu-core", "dep:purecrypto"]
 
 # MK82FN256 has a Cortex-M4F with FPv4-SP-D16.
 machine-mk82fn256 = ["dev-kinetis", "dep:rsemu-cpu-arm", "rsemu-cpu-arm/cpu-arm-v7m", "rsemu-cpu-arm/cpu-arm-v7m-fp"]

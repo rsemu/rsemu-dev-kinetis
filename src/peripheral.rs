@@ -7,7 +7,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::Debug;
 use rsemu_core::clock::ClockControl;
-use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
+use rsemu_core::device::{
+    Device, DeviceClass, Export, ExportId, PropertySpec, RealizeCtx, ResetKind, SinkPin,
+};
 use rsemu_core::error::{BusError, Error, Result};
 use rsemu_core::machine::realize::{BindCtx, Instance};
 use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
@@ -94,6 +96,9 @@ pub(crate) trait Block: Debug + Send + Sync + 'static {
     fn load(&self, r: &mut ChunkReader<'_>) -> Result<()>;
     fn refresh(&self) {}
     fn poll(&self) {}
+    fn export(&self, _: ExportId) -> Option<Export> {
+        None
+    }
     fn accessible(&self, _off: u32) -> bool {
         self.lines().enabled()
     }
@@ -272,6 +277,9 @@ impl<P: Block> Device for Unit<P> {
     }
     fn announce(&self, _: &str) {
         self.block.refresh();
+    }
+    fn export(&self, id: ExportId) -> Option<Export> {
+        self.block.export(id)
     }
     fn is_runnable(&self) -> bool {
         P::POLL
