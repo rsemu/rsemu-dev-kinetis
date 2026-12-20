@@ -55,7 +55,7 @@ impl Default for State {
 }
 
 impl State {
-    fn clock(self, crystal: u64) -> (Rational, u32) {
+    fn clock(&self, crystal: u64) -> (Rational, u32) {
         let [c1, c2, _, c4] = self.mcg[0].to_le_bytes();
         let [c5, c6, _, _] = self.mcg[1].to_le_bytes();
         let oscsel = self.mcg[3] & 3;

@@ -46,8 +46,16 @@ pub fn register(catalog: &mut rsemu_core::machine::Catalog) -> rsemu_core::Resul
     macro_rules! classes {
         ($c:ident, $($ty:ty),+ $(,)?) => {
             $c.add_classes(
-                |r| { $(r.add(<$ty>::CLASS)?;)+ Ok(()) },
-                |b| { $(b.bind(<$ty>::CLASS.name, |props| Ok(Arc::new(Unit::<$ty>::new(props)?)))?;)+ Ok(()) },
+                |r| {
+                    $(r.add(<$ty>::CLASS)?;)+
+                    Ok(())
+                },
+                |b| {
+                    $(b.bind(<$ty>::CLASS.name, |props| {
+                        Ok(Arc::new(Unit::<$ty>::new(props)?))
+                    })?;)+
+                    Ok(())
+                },
                 alloc::vec![$(Unit::<$ty>::schema()),+],
             )?
         };
@@ -72,3 +80,6 @@ pub fn register(catalog: &mut rsemu_core::machine::Catalog) -> rsemu_core::Resul
         Ok(())
     })
 }
+
+#[cfg(all(test, feature = "dev-kinetis"))]
+mod tests;

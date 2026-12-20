@@ -35,9 +35,7 @@ exclude = [
 
 [dependencies]
 rsemu-core = { version = "0.2.8", default-features = false, optional = true }
-
 rsemu-cpu-arm = { version = "0.4", default-features = false, optional = true }
-
 rsemu-bus = { version = "0.2", default-features = false, optional = true }
 
 # The LTC's AES block cipher, also on no_std targets.

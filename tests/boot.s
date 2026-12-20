@@ -1,6 +1,7 @@
 .syntax unified
 .cpu cortex-m4
 .thumb
+.fpu fpv4-sp-d16
 @ Enable LPUART0 and PORTA in SIM_SCGC2/5 and select a module clock.
 movw r0,#0
 movt r0,#0x4004
@@ -27,6 +28,16 @@ str r1,[r0,#4]
 ldr r1,[r0,#16]
 mov.w r2,#0x20000000
 str r1,[r2]
+@ Enable CP10/CP11, then verify FPv4-SP-D16 on a real VADD.F32.
+movw r0,#0xed88
+movt r0,#0xe000
+mov.w r1,#0x00f00000
+str r1,[r0]
+dsb
+isb
+vmov.f32 s0,#1.5
+vadd.f32 s1,s0,s0
+vstr s1,[r2,#8]
 @ LPUART0 RX and TX, then send K.
 movw r0,#0x4000
 movt r0,#0x400c
